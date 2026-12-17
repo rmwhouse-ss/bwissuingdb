@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark">
+<title>Batch Weighing Issue Board</title>
+<meta name="claude:search" content="Daily issue dashboard for a warehouse Batch Weighing Area, in a black theme with a fixed multicolour palette and a full-screen view. Staff drop in the Mixing department mail (.msg, .eml) or an Excel sheet and the batch number, material and quantity are read in with the date worked out. Each material is ticked Marked As Issued, Pending with a reason, or Postponed to a new date by admins; viewers see status only. Separate Admin and Viewer logins (username and password) are required to open the board. Includes day totals, delay reasons, on-time charts and a bucket tracker.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+/* Layout: header + day picker, KPI strip, import panel, material list with side charts, then trend and buckets */
+:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#000;--card:#0e0f0f;--fg:#ededed;--mute:#9ea6a4;--line:#262a29;--accent:#4cc3b5;--on-accent:#04201c;
+--good:#22c55e;--warn:#fab219;--late:#f08a5d;--bad:#ef5b5b;--idle:#7d8b88;--blue:#4a9bf0;
+--head:'Barlow Semi Condensed','Arial Narrow',sans-serif;--body:'Barlow',system-ui,sans-serif}
+html{scroll-padding-top:env(safe-area-inset-top,0px);background:#000}
+body{margin:0;padding:0;background:var(--bg);color:var(--fg);font:15px/1.45 var(--body)}
+*{box-sizing:border-box}
+img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}
+.wrap{max-width:1200px;margin:0 auto;padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:14px}
+h1,h2{font-family:var(--head);margin:0;line-height:1.15}h1{font-size:30px}h2{font-size:19px;margin-bottom:8px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.sp{justify-content:space-between}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;min-width:0}
+input,select,textarea,button{font:inherit;color:inherit;background:#161817;border:1px solid #333837;border-radius:6px;padding:7px 10px;max-width:100%}
+button{cursor:pointer;font-weight:500}button:hover{border-color:var(--mute)}
+button.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+button.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+label{display:grid;gap:3px;font-size:13px;color:var(--mute)}label>*{color:var(--fg)}
+.note{border:1px dashed var(--accent);border-radius:8px;padding:10px 14px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.kpi b{display:block;font:700 30px/1.1 var(--head)}.kpi span{color:var(--mute);font-size:13px}
+.main{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:14px;align-items:start}
+.side{display:grid;gap:14px;min-width:0}
+.item{border-top:1px solid var(--line);padding:12px 0;display:grid;gap:8px}
+.item b.no{font:700 19px var(--head)}
+.mat{font-weight:500}
+.qty{text-align:right;line-height:1.1}.qty b{display:block;font:700 28px var(--head);color:var(--accent)}.qty span{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
+.tag{display:inline-flex;align-items:center;gap:5px;font-size:13px;border:1px solid var(--line);border-radius:20px;padding:1px 9px}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
+.sub{color:var(--mute);font-size:13px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;align-items:end}
+.tick{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;--c:var(--mute)}
+.tick .box{width:20px;height:20px;border:2px solid var(--mute);border-radius:5px;display:grid;place-items:center;font-size:14px;line-height:1;color:transparent;flex:none}
+.tick[aria-checked=true]{border-color:var(--c)}
+.tick[aria-checked=true] .box{background:var(--c);border-color:var(--c);color:#000;font-weight:700}
+.tick.ok{--c:var(--good)}.tick.pe{--c:var(--warn)}.tick.po{--c:var(--blue)}
+.stack{display:flex;gap:2px;height:22px;border-radius:4px;overflow:hidden;background:var(--line)}.stack i{display:block}
+.hbar{display:grid;grid-template-columns:150px 1fr 26px;gap:8px;align-items:center;font-size:13px;margin:6px 0}
+.hbar i{display:block;height:14px;border-radius:0 4px 4px 0;background:var(--blue)}
+svg{display:block;width:100%;height:auto}svg text{fill:var(--mute);font:11px var(--body)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--mute);font-weight:500}
+td.n,th.n{text-align:right}
+summary{cursor:pointer;font-weight:600}
+.drop{border:2px dashed #3a403e;border-radius:8px;padding:16px;display:grid;gap:6px;text-align:center;background:#0a0b0b}
+.drop.over{border-color:var(--accent);background:#0b1513}
+.prev{border-color:#333837;display:grid;gap:10px;background:#0a0b0b}
+.prev .scroll{max-height:240px;overflow-y:auto;border:1px solid var(--line);border-radius:6px}
+.prev th{position:sticky;top:0;background:#101211}
+:root{--k1:#4cc3b5;--k2:#4a9bf0;--k3:#a78bfa;--k4:#f472b6;--k5:#fab219;--k6:#22c55e;--k7:#f08a5d;--k8:#38bdf8}
+:root[data-theme=ocean]{--accent:#38bdf8;--on-accent:#021824;--k1:#38bdf8;--k2:#2dd4bf;--k3:#60a5fa;--k4:#818cf8;--k5:#22d3ee;--k6:#34d399;--k7:#7dd3fc;--k8:#a5b4fc}
+:root[data-theme=sunset]{--accent:#fb923c;--on-accent:#231000;--k1:#fb923c;--k2:#f87171;--k3:#fbbf24;--k4:#f472b6;--k5:#facc15;--k6:#fb7185;--k7:#f97316;--k8:#fcd34d}
+:root[data-theme=violet]{--accent:#a78bfa;--on-accent:#140a2e;--k1:#a78bfa;--k2:#c084fc;--k3:#818cf8;--k4:#e879f9;--k5:#f0abfc;--k6:#8b5cf6;--k7:#d8b4fe;--k8:#6366f1}
+:root[data-theme=lime]{--accent:#a3e635;--on-accent:#121a00;--k1:#a3e635;--k2:#4ade80;--k3:#facc15;--k4:#2dd4bf;--k5:#bef264;--k6:#22c55e;--k7:#fde047;--k8:#86efac}
+:root[data-theme=rose]{--accent:#f472b6;--on-accent:#2a0616;--k1:#f472b6;--k2:#fb7185;--k3:#e879f9;--k4:#f87171;--k5:#fda4af;--k6:#ec4899;--k7:#fb923c;--k8:#c084fc}
+:root[data-theme=rainbow]{--accent:#facc15;--on-accent:#1a1400;--k1:#f87171;--k2:#fb923c;--k3:#facc15;--k4:#4ade80;--k5:#22d3ee;--k6:#60a5fa;--k7:#a78bfa;--k8:#f472b6}
+h1{background:linear-gradient(90deg,var(--k1),var(--k3),var(--k4));-webkit-background-clip:text;background-clip:text;color:transparent}
+h2{color:var(--accent)}
+.kpi{border-top:3px solid var(--kc,var(--accent))}.kpi b{color:var(--kc,var(--fg))}
+.card:hover{border-color:#3a403e}
+.sw{width:26px;height:26px;border-radius:50%;padding:0;background:var(--c);border:2px solid transparent;flex:none}
+.sw[aria-pressed=true]{border-color:#fff;box-shadow:inset 0 0 0 2px #000}
+body.wide .wrap{max-width:none}
+.gate{min-height:100vh;display:grid;align-content:center;justify-items:center;gap:16px;padding:24px;text-align:center}
+.gate .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;max-width:760px;width:100%;text-align:left}
+.gate form.card,.gate div.card{display:grid;gap:10px;align-content:start;text-align:left;max-width:760px;width:100%}
+@media(max-width:900px){.main{grid-template-columns:minmax(0,1fr)}}
+</style></head><body>
+<div id="gate" class="gate" hidden></div>
+<div class="wrap" id="app">
+  <header class="row sp">
+    <div><h1>Batch Weighing Issue Board</h1><div class="sub">Mixing Mail → Ground Floor Print → Batch Weighing → Materials Issued → Receipt Confirmed</div><div class="row" style="margin-top:6px"><span id="role" class="tag"></span><button id="logout" type="button" hidden>Log Out</button><button id="chg" type="button" hidden>Change Logins</button></div></div>
+    <label>Your Name (Recorded On Updates)<input id="who" autocomplete="name"></label>
+  </header>
+  <div id="banner" class="note" hidden></div>
+  <nav class="row sp">
+    <div class="row"><button id="prev" aria-label="Previous day">‹</button><input type="date" id="day" aria-label="Working date"><button id="next" aria-label="Next day">›</button><button id="today">Today</button></div>
+    <div class="row"><button id="fs" type="button">⛶ Full Screen</button><button id="csv" hidden>Download CSV</button></div>
+  </nav>
+  <section class="kpis" id="kpis"></section>
+
+  <details class="card" id="feed" open><summary>+ Feed Batches From The Mixing Mail</summary>
+    <div id="drop" class="drop" style="margin-top:10px">
+      <b>Drop The Mail Files Here, Or Choose Them</b>
+      <span class="sub">Outlook .msg or .eml files, Excel (.xlsx, .xls) or .csv. Several files at once are fine. Column 1 = Batch Number, Column 3 = Material Description, Column 5 = Quantity. The date is read from the mail and can be changed before adding.</span>
+      <input type="file" id="files" multiple accept=".msg,.eml,.xlsx,.xls,.xlsm,.csv,.html,.htm" aria-label="Choose mail or Excel files">
+    </div>
+    <div class="form" style="margin-top:10px"><label>Needed By (Applies To Every Import)<input type="time" id="f-due" value="14:00" required></label></div>
+    <div id="previews" style="display:grid;gap:10px;margin-top:10px"></div>
+    <p id="imsg" class="sub" role="status"></p>
+
+    <details style="margin-top:6px"><summary class="sub">Add Manually Or Paste Rows</summary>
+      <form id="one" class="form" style="margin-top:10px">
+        <label>Batch Number<input id="f-no" required></label>
+        <label>Material Description<input id="f-prod"></label>
+        <label>Quantity<input type="number" id="f-qty" min="0" step="any"></label>
+        <label>Issue Date<input type="date" id="f-date" required></label>
+        <button class="pri">Add Batch</button>
+      </form>
+      <p class="sub">Or paste rows copied from the mail table (columns are tab separated), or one per line as <em>batch number, material, quantity</em>. They use the issue date above.</p>
+      <textarea id="bulk" rows="3" style="width:100%" aria-label="Paste batch lines"></textarea>
+      <button id="bulkadd">Add Pasted Lines</button> <span id="msg" class="sub" role="status"></span>
+    </details>
+  </details>
+
+  <div class="main">
+    <section class="card">
+      <div class="row sp"><h2 id="listh">Materials</h2><div class="row" id="filters"></div></div>
+      <div id="list"></div>
+    </section>
+    <div class="side">
+      <section class="card"><h2>Day Progress</h2><div id="progress"></div></section>
+      <section class="card"><div class="row sp"><h2>Pending Reasons</h2><select id="range" aria-label="Period"><option value="7">Last 7 Days</option><option value="30" selected>Last 30 Days</option></select></div><div id="reasons"></div></section>
+    </div>
+  </div>
+  <section class="card"><h2>Last 14 Days: Were Batches Issued On Time?</h2><div class="row sub" id="legend"></div><div id="trend"></div>
+    <details><summary class="sub">Show As Table</summary><div class="scroll" id="trendtable"></div></details></section>
+  <section class="card"><h2>Bucket Cycle With Mixing</h2>
+    <form id="bform" class="form">
+      <label>Batch Number<input id="b-no" required></label>
+      <label>Material<input id="b-mat" required></label>
+      <label>Buckets Sent<input type="number" id="b-qty" min="1" value="1" required></label>
+      <button class="pri">Record Buckets Sent</button>
+    </form>
+    <p id="bsum" class="sub"></p><div class="scroll" id="buckets"></div>
+  </section>
+</div>
+<script>
+const REASONS=["Issue Delay","Bucket Receiving Delay","QA Concern","Employee Shortage","Other"];
+const canon=r=>REASONS.find(x=>x.toLowerCase()===String(r||"").toLowerCase())||r||"";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const add=(s,n)=>{const d=new Date(s+"T12:00");d.setDate(d.getDate()+n);return iso(d)};
+const nice=s=>new Date(s+"T12:00").toLocaleDateString("en-GB",{day:"numeric",month:"short"});
+const longDay=s=>new Date(s+"T12:00").toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"short"});
+const stamp=ms=>new Date(ms).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+const fmt=n=>(+n||0).toLocaleString("en-US");
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const T=iso(new Date());
+let canEdit=!window.claude?.use,authOn=false,authReady=false,authErr=false,cfg=null,role=null,roleV="",platformEdit=false,gateMode="login",gateKey="",fails=0,lockUntil=0,db=null,sample=false,batches=[],buckets=[],real={batches:[],buckets:[]},ready={},filter="all",open=null,openKind="",day=T,imports=[];
+
+function sampleData(){
+  const b=[],mats=["BULK-EXAMPLE SHAMPOO-YR26","BULK-EXAMPLE CONDITIONER-YR25","BULK-EXAMPLE CREAM-YR25","BULK-EXAMPLE LOTION-YR24"],qtys=[400,550,1000,2500,200];
+  for(let i=13;i>=0;i--){const d=add(T,-i);
+    for(let k=0;k<5;k++){const n=(i*7+k*3)%11,x={id:"s"+i+"-"+k,no:"EX-"+(1400-i*5+k),product:mats[(i+k)%4],qty:qtys[(i+k)%5],date:d,dueDate:d,due:["09:00","10:30","12:00","14:00","15:30"][k],status:"done",materials:""};
+      const at=h=>new Date(d+"T"+h).getTime();
+      x.issuedAt=at(n<8?"08:45":"16:40");
+      if(n%5===3){x.reason=REASONS[n%4];}
+      if(i===0){x.issuedAt=null;x.status=k<2?"done":k===2?"todo":k===3?"postponed":"pending";if(k<2)x.issuedAt=at("08:40");if(k===3){x.dueDate=add(T,1);x.reason=""}if(k===4){x.reason="Bucket Receiving Delay"}}
+      if(i===1&&k===4){x.status="pending";x.issuedAt=null;x.reason="QA Concern";x.dueDate=T}
+      if(x.status==="done"&&!(i===0&&k===1)){x.confirmedBy="Example user";x.confirmedAt=x.issuedAt+6e5}
+      b.push(x)}}
+  return {batches:b,buckets:[{id:"k1",no:"EX-1400",material:"Example Material X",qty:4,sentAt:Date.now()-864e5,returnedAt:null},{id:"k2",no:"EX-1401",material:"Example Material Z",qty:2,sentAt:Date.now()-36e5*5,returnedAt:Date.now()-36e5}]};
+}
+let demo=sampleData();
+
+const limitAt=b=>new Date(b.date+"T"+b.due).getTime();
+const state=b=>b.status==="done"?(b.issuedAt<=limitAt(b)?"ontime":"late"):b.status==="pending"?"pending":b.status==="postponed"?(b.dueDate<T?"overdue":"postponed"):Date.now()>limitAt(b)?"overdue":"todo";
+const LOOK={ontime:["Issued On Time","--good","✓"],late:["Issued Late","--late","◷"],pending:["Pending","--warn","‖"],postponed:["Postponed","--blue","»"],overdue:["Overdue","--bad","!"],todo:["To Issue","--idle","○"]};
+const tag=s=>`<span class="tag"><span class="dot" style="background:var(${LOOK[s][1]})"></span>${LOOK[s][2]} ${LOOK[s][0]}</span>`;
+
+function dayList(){
+  return batches.filter(b=>b.date===day||b.dueDate===day||(day===T&&b.status!=="done"&&b.dueDate<T)||(b.issuedAt&&iso(new Date(b.issuedAt))===day))
+    .sort((a,b)=>a.date.localeCompare(b.date)||a.due.localeCompare(b.due)||a.no.localeCompare(b.no));
+}
+
+function render(){
+  sample=!db||(canEdit&&ready.batches&&ready.buckets&&!real.batches.length&&!real.buckets.length);
+  batches=sample?demo.batches:real.batches;buckets=sample?demo.buckets:real.buckets;
+  const bn=$("banner"),loading=db&&!(ready.batches&&ready.buckets);
+  bn.hidden=!(sample||loading||ready.error);
+  bn.textContent=ready.error?ready.error:loading?"Loading saved batches…":!db?"Preview with example data. Changes here are not saved. Open the published page while signed in to use the shared board.":"Example data (EX- numbers) so you can see how the board works. It disappears when you add your first real batch.";
+  const list=dayList();
+  const n=s=>list.filter(b=>state(b)===s).length;
+  const own=list.filter(b=>b.date===day),ot=own.filter(b=>state(b)==="ontime").length;
+  const carried=list.filter(b=>b.date<day).length,unconf=list.filter(b=>b.status==="done"&&!b.confirmedBy).length;
+  const totQty=list.reduce((s,b)=>s+(+b.qty||0),0),doneQty=list.filter(b=>b.status==="done").reduce((s,b)=>s+(+b.qty||0),0);
+  $("kpis").innerHTML=[["Materials On List",list.length],["Marked As Issued",n("ontime")+n("late")],["Qty Issued Of "+fmt(totQty),fmt(doneQty)],["On Time (This Day’s Materials)",own.length?Math.round(ot/own.length*100)+"%":"–"],["Pending Or Overdue",n("pending")+n("overdue")],["Postponed",n("postponed")]].map(([l,v],i)=>`<div class="card kpi" style="--kc:var(--k${i%8+1})"><b>${v}</b><span>${l}</span></div>`).join("");
+  $("listh").textContent="Materials For "+nice(day);
+  $("filters").innerHTML=[["all","All"],["open","Not Issued"],["done","Issued"],["pending","Pending"],["postponed","Postponed"],["carried","Carried"]].map(([k,l])=>`<button data-filter="${k}" class="${filter===k?"on":""}">${l}</button>`).join("");
+  const shown=list.filter(b=>filter==="all"||(filter==="open"&&b.status!=="done")||(filter==="done"&&b.status==="done")||(filter==="pending"&&b.status==="pending")||(filter==="postponed"&&b.status==="postponed")||(filter==="carried"&&b.date<day));
+  // keep a half-typed form intact when other people's updates arrive
+  if(!(open&&$("list").contains(document.activeElement)&&/INPUT|SELECT/.test(document.activeElement.tagName)))
+  $("list").innerHTML=shown.length?shown.map(item).join(""):`<p class="sub">No materials here. ${canEdit?"Use “Feed Batches” above to add them from the Mixing mail.":"Nothing has been added for this day yet."}</p>`;
+  const order=["ontime","late","pending","postponed","overdue","todo"];
+  $("progress").innerHTML=`<div class="stack" role="img" aria-label="Status of listed materials">${order.map(s=>n(s)?`<i style="flex:${n(s)};background:var(${LOOK[s][1]})" title="${LOOK[s][0]}: ${n(s)}"></i>`:"").join("")}</div>`+order.map(s=>`<div class="row sp" style="margin-top:6px">${tag(s)}<b>${n(s)}</b></div>`).join("");
+  reasonsChart();trend();bucketView();
+  $("csv").hidden=!window.__dl;
+  $("role").innerHTML=canEdit?`<span class="dot" style="background:var(--good)"></span>${authOn&&!platformEdit?"Admin Login · Saving Needs Editor Access":"Admin · Can Edit"}`:`<span class="dot" style="background:var(--blue)"></span>View Only · Status Only`;
+  $("feed").hidden=!canEdit;$("bform").hidden=!canEdit;$("who").closest("label").hidden=!canEdit;
+  $("logout").hidden=!(authOn&&role);$("chg").hidden=!(authOn&&role==="admin"&&platformEdit);
+  const showGate=authOn&&(!role||gateMode==="setup");$("gate").hidden=!showGate;$("app").hidden=showGate;if(showGate)drawGate();
+}
+
+function item(b){
+  const s=state(b),notes=[],id=esc(b.id),cur=canon(b.reason);
+  notes.push(`Needed By ${esc(b.due)} On ${nice(b.date)}`);
+  if(b.date<day)notes.push("Carried Forward");
+  if(b.issuedAt)notes.push(`Issued ${stamp(b.issuedAt)}${b.issuedBy?" By "+esc(b.issuedBy):""}`);
+  if(b.confirmedBy)notes.push("Confirmed By "+esc(b.confirmedBy));
+  let why="";
+  if(b.status==="postponed")why=`<div class="sub">Postponed To <b>${nice(b.dueDate)}</b>${b.note?" · "+esc(b.note):""}</div>`;
+  else if(b.reason)why=`<div class="sub">${b.status==="done"?"Was Delayed":"Pending Reason"}: <b>${esc(cur)}</b>${b.materials?" · "+esc(b.materials):""}${b.note?" · "+esc(b.note):""}</div>`;
+  const tick=(act,cls,on,label)=>`<button type="button" role="checkbox" aria-checked="${on}" class="tick ${cls}" data-act="${act}" data-id="${id}"><span class="box" aria-hidden="true">✓</span>${label}</button>`;
+  let form="";
+  if(open===b.id&&openKind==="pend")form=`<form class="form" data-kind="pend" data-id="${id}">
+    <label>Pending Reason<select name="reason" required><option value="" disabled${cur?"":" selected"}>Select A Reason</option>${REASONS.map(r=>`<option${cur===r?" selected":""}>${r}</option>`).join("")}</select></label>
+    <label>Note (Optional)<input name="note" value="${esc(b.note)}"></label>
+    <button class="pri">Save As Pending</button>${b.status==="pending"?`<button type="button" data-act="clear" data-id="${id}">Clear Mark</button>`:""}</form>`;
+  if(open===b.id&&openKind==="post")form=`<form class="form" data-kind="post" data-id="${id}">
+    <label>Postpone To<input type="date" name="dueDate" min="${b.date}" value="${b.status==="postponed"&&b.dueDate>b.date?b.dueDate:add(day>b.date?day:b.date,1)}" required></label>
+    <label>Note (Optional)<input name="note" value="${esc(b.note)}"></label>
+    <button class="pri">Save As Postponed</button>${b.status==="postponed"?`<button type="button" data-act="clear" data-id="${id}">Clear Mark</button>`:""}</form>`;
+  return `<article class="item" style="border-left:4px solid var(${LOOK[s][1]});padding-left:12px"><div class="row sp"><div class="row"><b class="no">${esc(b.no)}</b><span class="mat">${esc(b.product)}</span></div><div class="qty"><b>${b.qty!=null&&b.qty!==""?fmt(b.qty):"–"}</b><span>Qty</span></div></div>
+  <div class="row">${tag(s)}<span class="sub">${notes.join(" · ")}</span></div>${why}
+  ${canEdit?`<div class="row">${tick("done","ok",b.status==="done","Marked As Issued")}${tick("pend","pe",b.status==="pending","Pending")}${tick("post","po",b.status==="postponed",b.status==="postponed"?"Postponed":"Postpone")}${b.status==="done"&&!b.confirmedBy?`<button class="pri" data-act="confirm" data-id="${id}">Confirm Receipt</button>`:""}</div>`:""}${form}</article>`;
+}
+
+function reasonsChart(){
+  const from=add(day,1-+$("range").value);
+  const c=REASONS.map(r=>[r,batches.filter(b=>canon(b.reason)===r&&b.date>=from&&b.date<=day).length]).sort((a,b)=>b[1]-a[1]);
+  const max=Math.max(1,c[0][1]);
+  $("reasons").innerHTML=c[0][1]?c.map(([r,v])=>`<div class="hbar"><span>${r}</span><div><i style="width:${v/max*100}%"></i></div><b>${v}</b></div>`).join(""):`<p class="sub">No pending reasons recorded in this period.</p>`;
+}
+
+function trend(){
+  const series=[["On Time","--good"],["Late","--late"],["Not Issued Yet","--idle"]];
+  const d=[...Array(14)].map((_,i)=>{const date=add(day,i-13),x=batches.filter(b=>b.date===date);const a=x.filter(b=>state(b)==="ontime").length,l=x.filter(b=>state(b)==="late").length;return {date,v:[a,l,x.length-a-l]}});
+  const max=Math.max(4,...d.map(x=>x.v[0]+x.v[1]+x.v[2])),W=Math.max(320,Math.min(1140,$("trend").clientWidth||900)),H=210,L=26,base=H-22,step=(W-L)/14,bw=Math.min(30,step*.6),k=(base-10)/max;
+  let g="";[0,Math.round(max/2),max].forEach(t=>{const y=base-t*k;g+=`<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L-6}" y="${y+4}" text-anchor="end">${t}</text>`});
+  d.forEach((x,i)=>{let y=base;const cx=L+step*i+step/2;x.v.forEach((v,j)=>{if(!v)return;const h=v*k;y-=h;g+=`<rect x="${cx-bw/2}" y="${y}" width="${bw}" height="${Math.max(1,h-2)}" rx="2" fill="var(${series[j][1]})"><title>${nice(x.date)}: ${series[j][0]} ${v}</title></rect>`});
+    if(W>600||i%3===1)g+=`<text x="${cx}" y="${H-6}" text-anchor="middle">${nice(x.date)}</text>`});
+  $("trend").innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Materials per day by issue timing">${g}</svg>`;
+  $("legend").innerHTML=series.map(([l,c])=>`<span class="tag"><span class="dot" style="background:var(${c})"></span>${l}</span>`).join("");
+  $("trendtable").innerHTML=`<table><tr><th>Date</th>${series.map(s=>`<th>${s[0]}</th>`).join("")}</tr>${d.map(x=>`<tr><td>${nice(x.date)}</td>${x.v.map(v=>`<td>${v}</td>`).join("")}</tr>`).join("")}</table>`;
+}
+
+function bucketView(){
+  const out=buckets.filter(b=>!b.returnedAt);
+  $("bsum").textContent=out.reduce((s,b)=>s+(+b.qty||0),0)+" bucket(s) are with Mixing and not yet returned.";
+  const rows=[...out.sort((a,b)=>a.sentAt-b.sentAt),...buckets.filter(b=>b.returnedAt).sort((a,b)=>b.returnedAt-a.returnedAt).slice(0,5)];
+  $("buckets").innerHTML=rows.length?`<table><tr><th>Batch</th><th>Material</th><th>Qty</th><th>Sent</th><th>Returned</th></tr>${rows.map(b=>`<tr><td>${esc(b.no)}</td><td>${esc(b.material)}</td><td>${esc(b.qty)}</td><td>${stamp(b.sentAt)}</td><td>${b.returnedAt?stamp(b.returnedAt):canEdit?`<button data-ret="${esc(b.id)}">Mark Returned</button>`:"Not Yet"}</td></tr>`).join("")}</table>`:`<p class="sub">No buckets recorded yet.</p>`;
+}
+
+async function write(col,id,data){
+  if(!canEdit)return false;
+  const realAdd=db&&data&&data.__new;
+  if(data)delete data.__new;
+  if(!db||(sample&&!realAdd)){
+    const a=demo[col],i=a.findIndex(x=>x.id===id);
+    if(!data)a.splice(i,1);else if(i<0)a.push({id,...data});else Object.assign(a[i],data);
+    render();return true}
+  try{const ref=db.doc(col+"/"+id);
+    if(!data)await ref.delete();else if(realAdd)await ref.set(data);else await ref.update(data);
+    return true}
+  catch(e){ready.error="Not saved. Check your connection, and ask the board owner for edit access if this keeps happening. ("+(e.code||"error")+")";render();return false}
+}
+const who=()=>$("who").value.trim()||"Unnamed";
+const pool=()=>db?real.batches:demo.batches;
+async function addBatch(no,product,date,due,qty){
+  if(pool().some(b=>b.no===no&&b.date===date))return false;
+  const q=qty===""||qty==null||isNaN(+qty)?null:+qty;
+  return write("batches",uid(),{__new:1,no,product,qty:q,date,dueDate:date,due,status:"todo",materials:"",note:"",reason:"",issuedAt:null,issuedBy:"",confirmedBy:"",createdBy:who()});
+}
+
+/* ---------- reading mail and Excel files ---------- */
+const DAYS=["sunday","monday","tuesday","wednesday","thursday","friday","saturday"];
+const MONTHS=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
+const cap=s=>s.charAt(0).toUpperCase()+s.slice(1).toLowerCase();
+const binStr=buf=>{const u=new Uint8Array(buf);let s="";for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return s};
+function decodeBin(bin,cs){const u=Uint8Array.from(bin,c=>c.charCodeAt(0));try{return new TextDecoder(cs||"utf-8").decode(u)}catch{return new TextDecoder().decode(u)}}
+function splitMsg(raw){const m=/\r?\n\r?\n/.exec(raw);const i=m?m.index:raw.length;const head=raw.slice(0,i),body=raw.slice(i).replace(/^\r?\n\r?\n/,"");const h={};
+  head.replace(/\r?\n[ \t]+/g," ").split(/\r?\n/).forEach(l=>{const k=l.indexOf(":");if(k>0)h[l.slice(0,k).toLowerCase()]=l.slice(k+1).trim()});return {h,body}}
+function mimeHtml(raw){
+  const {h,body}=splitMsg(raw),ct=h["content-type"]||"text/plain";
+  if(/multipart/i.test(ct)){const bm=/boundary="?([^";]+)"?/i.exec(ct);if(!bm)return null;
+    for(const p of body.split("--"+bm[1]).slice(1)){if(p.startsWith("--"))break;const r=mimeHtml(p.replace(/^\r?\n/,""));if(r)return r}return null}
+  if(/text\/html/i.test(ct)){const enc=(h["content-transfer-encoding"]||"").toLowerCase();let s=body;
+    if(enc==="base64")s=atob(body.replace(/\s/g,""));
+    else if(enc==="quoted-printable")s=s.replace(/=\r?\n/g,"").replace(/=([0-9A-F]{2})/gi,(_,x)=>String.fromCharCode(parseInt(x,16)));
+    const cs=/charset="?([^";]+)/i.exec(ct);return decodeBin(s,cs&&cs[1])}
+  return null}
+function msgHtml(buf){
+  if(typeof XLSX==="undefined"||!XLSX.CFB)throw new Error("The .msg reader could not load. Save the mail as .eml instead, or check the connection.");
+  const cfb=XLSX.CFB.read(new Uint8Array(buf),{type:"array"});
+  const e=XLSX.CFB.find(cfb,"/__substg1.0_10130102");
+  if(!e||!e.content)return null;
+  return new TextDecoder("utf-8").decode(Uint8Array.from(e.content))}
+
+function tableRows(cellsList){
+  const out=[],seen=new Set();
+  for(let cells of cellsList){
+    cells=cells.map(c=>String(c??"").replace(/\s+/g," ").trim());
+    while(cells.length&&!cells[0])cells.shift();
+    if(cells.length>=5&&/^\d{5,}$/.test(cells[0])&&/^[\d,]+(\.\d+)?$/.test(cells[4])&&!seen.has(cells[0])){
+      seen.add(cells[0]);out.push({no:cells[0],product:cells[2],qty:parseFloat(cells[4].replace(/,/g,""))})}}
+  return out}
+function htmlRows(doc){return tableRows([...doc.querySelectorAll("tr")].map(tr=>[...tr.children].filter(c=>/^T[DH]$/.test(c.tagName)).map(c=>c.textContent)))}
+function mailInfo(doc,firstNo){
+  const text=(doc.body?doc.body.textContent:"").replace(/\s+/g," "),idx=firstNo?text.indexOf(firstNo):-1,pre=idx>0?text.slice(0,idx):text;
+  const re=/Sent:\s*(?:[A-Za-z]+,\s*)?([A-Za-z]+)\s+(\d{1,2}),\s*(\d{4})\s+(\d{1,2}):(\d{2})\s*(AM|PM)/gi;
+  let m,sent=null,sIdx=-1;
+  while((m=re.exec(pre))){const mi=MONTHS.indexOf(m[1].slice(0,3).toLowerCase());if(mi<0)continue;
+    sent={iso:m[3]+"-"+String(mi+1).padStart(2,"0")+"-"+m[2].padStart(2,"0"),hour:(+m[4]%12)+(m[6].toUpperCase()==="PM"?12:0),label:`${nice(m[3]+"-"+String(mi+1).padStart(2,"0")+"-"+m[2].padStart(2,"0"))}, ${m[4]}:${m[5]} ${m[6].toUpperCase()}`};sIdx=m.index}
+  const sub=sIdx>=0?/Subject:\s*(.*)$/.exec(pre.slice(sIdx)):null;
+  return {sent,subject:sub?sub[1].trim():""}}
+function guessDate({sent,subject,name,mod}){
+  const base=sent?sent.iso:iso(new Date(mod||Date.now()));
+  const find=t=>DAYS.find(d=>new RegExp(d,"i").test(t||""));
+  const wd=find(subject)||find(name),src=find(subject)?"the mail subject":"the file name";
+  if(wd){const dow=new Date(base+"T12:00").getDay();return {date:add(base,(DAYS.indexOf(wd)-dow+7)%7),how:`${cap(wd)} found in ${src}`}}
+  if(sent&&sent.hour>=16)return {date:add(base,1),how:"Mail was sent in the evening, so the next day is used"};
+  return {date:base,how:sent?"Mail sent date":"File date"}}
+
+const isDate=c=>Object.prototype.toString.call(c)==="[object Date]";
+function parseBuffer(name,buf,mod){
+  const ext=(name.split(".").pop()||"").toLowerCase();
+  let rows=[],info={sent:null,subject:""},sheetDate=null;
+  if(["msg","eml","html","htm"].includes(ext)){
+    let html=null;
+    if(ext==="msg")html=msgHtml(buf);
+    else if(ext==="eml")html=mimeHtml(binStr(buf));
+    else html=new TextDecoder("utf-8").decode(new Uint8Array(buf));
+    if(!html)throw new Error("No readable mail body was found in "+name+".");
+    const doc=new DOMParser().parseFromString(html,"text/html");
+    doc.querySelectorAll("style,script,head").forEach(n=>n.remove());
+    rows=htmlRows(doc);
+    info=mailInfo(doc,rows[0]&&rows[0].no);
+  }else if(["xlsx","xls","xlsm","csv"].includes(ext)){
+    if(typeof XLSX==="undefined")throw new Error("The Excel reader could not load. Check the connection and try again.");
+    const wb=XLSX.read(new Uint8Array(buf),{type:"array",cellDates:true});
+    const all=[];
+    wb.SheetNames.forEach(sn=>{const grid=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:"",raw:true});
+      grid.forEach((r,ri)=>{if(!sheetDate&&ri<15)r.forEach(c=>{if(isDate(c)&&!isNaN(c))sheetDate=iso(new Date(+c+12*36e5))});
+        all.push(r.map(c=>isDate(c)?"":c))})});
+    rows=tableRows(all);
+  }else throw new Error(name+" is not a supported file type. Use .msg, .eml, .xlsx, .xls or .csv.");
+  const g=sheetDate?{date:sheetDate,how:"Date found in the sheet"}:guessDate({sent:info.sent,subject:info.subject,name,mod});
+  return {name,rows,date:g.date,how:g.how,sent:info.sent?info.sent.label:"",subject:info.subject};
+}
+async function ingest(f){
+  try{
+    const r=parseBuffer(f.name,await f.arrayBuffer(),f.lastModified);
+    if(!r.rows.length){$("imsg").textContent=`No batch table found in ${f.name}. Expected the batch number in column 1, the material in column 3 and the quantity in column 5.`;return}
+    imports.push(r);renderImports();$("imsg").textContent=""
+  }catch(e){$("imsg").textContent=e.message||("Could not read "+f.name+".")}
+}
+function renderImports(){
+  $("previews").innerHTML=imports.map((m,i)=>{const tq=m.rows.reduce((s,r)=>s+r.qty,0);
+    return `<div class="card prev"><div class="row sp"><div><b>${esc(m.name)}</b><div class="sub">${m.rows.length} Materials · Total Qty ${fmt(tq)}${m.sent?" · Mail Sent "+esc(m.sent):""}${m.subject?" · Subject: "+esc(m.subject):""}</div></div>
+      <button type="button" data-imp-x="${i}">Dismiss</button></div>
+      <div class="form"><label>Issue Date For These Materials<input type="date" data-imp-date="${i}" value="${m.date}" required></label><div class="sub" id="how-${i}">${esc(m.how)} → ${longDay(m.date)}</div></div>
+      <div class="scroll"><table><tr><th>Batch Number</th><th>Material Description</th><th class="n">Qty</th></tr>${m.rows.map(r=>`<tr><td>${esc(r.no)}</td><td>${esc(r.product)}</td><td class="n"><b>${fmt(r.qty)}</b></td></tr>`).join("")}</table></div>
+      <div><button class="pri" data-imp-add="${i}" id="ib-${i}">Add ${m.rows.length} Materials To ${nice(m.date)}</button></div></div>`}).join("");
+}
+async function addImport(i){
+  const m=imports[i];if(!m||m.busy)return;m.busy=true;$("ib-"+i).disabled=true;
+  let ok=0,skip=0;const due=$("f-due").value||"14:00";
+  for(const r of m.rows){if(await addBatch(r.no,r.product,m.date,due,r.qty))ok++;else skip++}
+  imports.splice(i,1);$("imsg").textContent=`${m.name}: ${ok} added for ${nice(m.date)}.`+(skip?` ${skip} skipped (already listed for that date, or not saved).`:"");
+  day=m.date;$("day").value=m.date;$("f-date").value=m.date;renderImports();render()}
+$("files").onchange=async e=>{for(const f of e.target.files)await ingest(f);e.target.value=""};
+const dz=$("drop");
+["dragenter","dragover"].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.add("over")}));
+["dragleave","drop"].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.remove("over")}));
+dz.addEventListener("drop",async e=>{for(const f of e.dataTransfer.files)await ingest(f)});
+$("previews").addEventListener("change",e=>{const i=e.target.dataset.impDate;if(i==null||!e.target.value)return;
+  const m=imports[+i];m.date=e.target.value;m.how="Date set by you";$("ib-"+i).textContent=`Add ${m.rows.length} Materials To ${nice(m.date)}`;$("how-"+i).textContent=`${m.how} → ${longDay(m.date)}`});
+
+$("one").onsubmit=async e=>{e.preventDefault();const no=$("f-no").value.trim();if(!no)return;
+  const d=$("f-date").value,ok=await addBatch(no,$("f-prod").value.trim(),d,$("f-due").value,$("f-qty").value);
+  $("msg").textContent=ok?`Added ${no} for ${nice(d)}.`:`${no} was not added. It may already be listed for that date.`;
+  if(ok){$("f-no").value=$("f-prod").value=$("f-qty").value="";day=d;$("day").value=d;render()}};
+$("bulkadd").onclick=async()=>{let ok=0;const bad=[];
+  for(const line of $("bulk").value.split("\n").filter(l=>l.trim())){
+    let no,product,qty;
+    if(line.includes("\t")){const p=line.split("\t").map(s=>s.trim());if(p.length>=5&&/^[\d,.]+$/.test(p[4])){[no,product,qty]=[p[0],p[2],p[4]]}else[no,product="",qty=""]=p}
+    else{const p=line.split(",").map(s=>s.trim());no=p[0];product=p[1]||"";qty=p.slice(2).join("")}
+    qty=String(qty||"").replace(/,/g,"");
+    if(no&&(qty===""||!isNaN(+qty))&&await addBatch(no,product,$("f-date").value,$("f-due").value||"14:00",qty))ok++;else bad.push(line)}
+  $("bulk").value=bad.join("\n");$("msg").textContent=`Added ${ok}.`+(bad.length?` ${bad.length} left in the box: check for duplicates or a quantity that is not a number.`:"");
+  day=$("f-date").value;$("day").value=day;render()};
+$("bform").onsubmit=async e=>{e.preventDefault();
+  if(await write("buckets",uid(),{__new:1,no:$("b-no").value.trim(),material:$("b-mat").value.trim(),qty:+$("b-qty").value,sentAt:Date.now(),returnedAt:null}))e.target.reset()};
+
+document.addEventListener("click",e=>{
+  const t=e.target.closest("button");if(!t)return;const d=t.dataset,id=d.id,b=batches.find(x=>x.id===id);
+  if(d.filter){filter=d.filter;render()}
+  if(d.ret)write("buckets",d.ret,{returnedAt:Date.now()});
+  if(d.impAdd!=null)addImport(+d.impAdd);
+  if(d.impX!=null){imports.splice(+d.impX,1);renderImports()}
+  if(!d.act||!b)return;
+  const reset={issuedAt:null,issuedBy:"",confirmedBy:""};
+  if(d.act==="done"){open=null;write("batches",id,b.status==="done"?{status:"todo",...reset}:{status:"done",issuedAt:Date.now(),issuedBy:who(),confirmedBy:""})}
+  if(d.act==="clear"){open=null;write("batches",id,{status:"todo",reason:"",note:"",dueDate:b.date,...reset})}
+  if(d.act==="confirm")write("batches",id,{confirmedBy:who(),confirmedAt:Date.now()});
+  if(d.act==="pend"||d.act==="post"){const k=d.act==="pend"?"pend":"post";if(open===id&&openKind===k)open=null;else{open=id;openKind=k}document.activeElement.blur();render()}
+});
+$("list").addEventListener("submit",e=>{e.preventDefault();const f=e.target,v=Object.fromEntries(new FormData(f)),id=f.dataset.id,b=batches.find(x=>x.id===id);if(!b)return;
+  open=null;document.activeElement.blur();
+  const reset={issuedAt:null,issuedBy:"",confirmedBy:""};
+  const data=f.dataset.kind==="pend"?{status:"pending",reason:v.reason,note:v.note||"",dueDate:b.date,...reset}:{status:"postponed",reason:"",note:v.note||"",dueDate:v.dueDate,...reset};
+  write("batches",id,data).then(render)});
+const go=d=>{if(!d)return;day=d;open=null;$("day").value=d;$("f-date").value=d;render()};
+$("day").onchange=e=>go(e.target.value);$("prev").onclick=()=>go(add(day,-1));$("next").onclick=()=>go(add(day,1));$("today").onclick=()=>go(iso(new Date()));
+$("range").onchange=render;
+try{$("who").value=localStorage.getItem("bw-name")||""}catch{}
+$("who").onchange=e=>{try{localStorage.setItem("bw-name",e.target.value)}catch{}};
+$("csv").onclick=()=>{
+  const cell=v=>'"'+String(v??"").replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
+  const rows=[["Batch","Material","Qty","Mail Date","Needed By","Issue Date","Status","Issued At","Issued By","Confirmed By","Reason","Note"],...batches.map(b=>[b.no,b.product,b.qty,b.date,b.due,b.dueDate,LOOK[state(b)][0],b.issuedAt?stamp(b.issuedAt):"",b.issuedBy,b.confirmedBy,canon(b.reason),b.note])];
+  window.__dl.save({filename:"batch-weighing.csv",data:rows.map(r=>r.map(cell).join(",")).join("\n")}).catch(()=>{})};
+let wide=false;
+const syncFs=()=>{const on=!!document.fullscreenElement;document.body.classList.toggle("wide",on||wide);$("fs").textContent=on||wide?"⛶ Exit Full Screen":"⛶ Full Screen";setTimeout(trend,100)};
+$("fs").onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(wide)wide=false;else await document.documentElement.requestFullscreen()}catch{wide=!wide}syncFs()};
+document.addEventListener("fullscreenchange",syncFs);
+/* ---------- admin / viewer logins (salted PBKDF2 hashes kept in the shared database) ---------- */
+const enc=new TextEncoder(),b64=u=>btoa(String.fromCharCode(...u)),unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function pwHash(pw,salt){const k=await crypto.subtle.importKey("raw",enc.encode(pw),"PBKDF2",false,["deriveBits"]);return b64(new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:unb64(salt),iterations:100000},k,256)))}
+const gmsg=t=>{const m=$("gmsg");if(m)m.textContent=t};
+function setRole(r,user){role=r;roleV=cfg?cfg.v:"";canEdit=r==="admin";gateMode="login";
+  try{r?sessionStorage.setItem("bw-auth",JSON.stringify({role:r,v:roleV})):sessionStorage.removeItem("bw-auth")}catch{}
+  if(r==="admin"&&user&&!$("who").value)$("who").value=user;gateKey="";render()}
+function drawGate(){
+  const key=[authReady,authErr,gateMode,cfg?cfg.v:"none",platformEdit].join("|");if(key===gateKey)return;gateKey=key;
+  const head=`<h1>Batch Weighing Issue Board</h1>`,login=(k,t,s,b)=>`<form class="card" data-gate="${k}"><h2>${t}</h2><div class="sub">${s}</div><label>Username<input name="u" required autocomplete="username"></label><label>Password<input name="p" type="password" required autocomplete="current-password"></label><button class="pri">${b}</button></form>`;
+  let body;
+  if(authErr)body=`<div class="card"><h2>Logins Could Not Be Loaded</h2><p class="sub">Reload the page to try again.</p></div>`;
+  else if(!authReady)body=`<div class="card"><p class="sub">Loading…</p></div>`;
+  else if(gateMode==="setup"||(!cfg&&platformEdit))body=`<form class="card" data-gate="setup"><h2>Set Up Logins</h2><div class="sub">Choose a separate username and password for the Admin (can edit) and the Viewer (status only). Passwords are stored as salted hashes, not as plain text.</div><div class="form"><label>Admin Username<input name="au" required autocomplete="off"></label><label>Admin Password<input name="ap" type="password" required minlength="6" autocomplete="new-password"></label><label>Viewer Username<input name="vu" required autocomplete="off"></label><label>Viewer Password<input name="vp" type="password" required minlength="6" autocomplete="new-password"></label></div><div class="row"><button class="pri">Save Logins</button>${cfg?`<button type="button" id="gcancel">Cancel</button>`:""}</div></form>`;
+  else if(!cfg)body=`<div class="card"><h2>Logins Not Set Up Yet</h2><p class="sub">Ask the board owner to open this page first and create the Admin and Viewer logins.</p></div>`;
+  else body=`<div class="grid">${login("admin","Admin Login","Can edit the board","Sign In As Admin")}${login("viewer","Viewer Login","Can only view the status","Sign In As Viewer")}</div>`;
+  $("gate").innerHTML=head+body+`<p id="gmsg" class="sub" role="status"></p>`}
+$("gate").addEventListener("submit",async e=>{e.preventDefault();const f=e.target,k=f.dataset.gate,v=Object.fromEntries(new FormData(f));
+  if(k==="setup"){
+    const au=v.au.trim(),vu=v.vu.trim();
+    if(au.toLowerCase()===vu.toLowerCase())return gmsg("Admin And Viewer Need Different Usernames.");
+    if(v.ap.length<6||v.vp.length<6)return gmsg("Passwords Need At Least 6 Characters.");
+    if(v.ap===v.vp)return gmsg("Admin And Viewer Need Different Passwords.");
+    const mk=async(u,p)=>{const s=b64(crypto.getRandomValues(new Uint8Array(16)));return {user:u,salt:s,hash:await pwHash(p,s)}};
+    const n={admin:await mk(au,v.ap),viewer:await mk(vu,v.vp),v:uid()};
+    try{await db.doc("auth/config").set(n);cfg=n;setRole("admin",au)}catch{gmsg("Could Not Save The Logins. Only The Owner Or An Editor Can Set Them Up.")}
+    return}
+  if(Date.now()<lockUntil)return gmsg("Too Many Attempts. Wait A Few Seconds And Try Again.");
+  const c=cfg&&cfg[k];let ok=false;
+  if(c&&String(v.u).trim().toLowerCase()===String(c.user).toLowerCase())ok=(await pwHash(v.p,c.salt))===c.hash;
+  if(ok){fails=0;setRole(k,c.user)}else{fails++;if(fails>=5){lockUntil=Date.now()+15000;fails=0}gmsg("Wrong Username Or Password.")}});
+$("gate").addEventListener("click",e=>{if(e.target.id==="gcancel"){gateMode="login";gateKey="";render()}});
+$("logout").onclick=()=>setRole(null);
+$("chg").onclick=()=>{gateMode="setup";gateKey="";render()};
+$("day").value=$("f-date").value=T;
+let lastW=0;new ResizeObserver(()=>{const w=$("trend").clientWidth;if(w!==lastW){lastW=w;trend()}}).observe($("trend"));
+render();
+setInterval(render,60000);
+(async()=>{
+  if(!window.claude?.use)return;
+  claude.use("downloads").then(d=>{window.__dl=d;render()});
+  const d=await claude.use("db");if(!d)return;
+  try{const u=await claude.use("user");platformEdit=u?!!(await u.canEdit()):false}catch{platformEdit=false}
+  canEdit=false;db=d;authOn=true;render();
+  d.doc("auth/config").onSnapshot(s=>{cfg=s.exists?s.data():null;authReady=true;authErr=false;
+    if(cfg&&!role){try{const a=JSON.parse(sessionStorage.getItem("bw-auth")||"null");if(a&&a.v===cfg.v&&(a.role==="admin"||a.role==="viewer")){role=a.role;roleV=a.v;canEdit=a.role==="admin"}}catch{}}
+    if(role&&(!cfg||roleV!==cfg.v)){role=null;canEdit=false}
+    gateKey="";render()},()=>{authReady=true;authErr=true;gateKey="";render()});
+  for(const [col,key] of [["batches","date"],["buckets","sentAt"]])
+    db.collection(col).orderBy(key,"desc").limit(1000).onSnapshot(s=>{real[col]=s.docs.map(x=>({...x.data(),id:x.id}));ready[col]=true;render()},()=>{ready.error="Saved data could not be loaded. Reload the page to try again.";render()});
+})();
+</script>
+</body></html>
